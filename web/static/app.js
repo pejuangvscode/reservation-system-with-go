@@ -3,6 +3,8 @@ const RACE_SIZE = 50;
 
 const messages = {
   seat_taken: "Kursi itu baru saja diambil orang lain.",
+  hold_limit: "Kamu sudah menahan terlalu banyak kursi. Konfirmasi atau batalkan dulu.",
+  rate_limited: "Terlalu banyak permintaan. Coba lagi sebentar.",
   hold_expired: "Waktu habis. Kursi sudah dilepas.",
   hold_cancelled: "Reservasi ini sudah dibatalkan.",
 };

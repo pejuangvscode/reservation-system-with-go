@@ -19,20 +19,33 @@ import (
 type api struct {
 	store          *booking.Store
 	organizerToken string
+	clientIPHeader string
+	limiter        *rateLimiter
 }
 
-func New(store *booking.Store, organizerToken string) http.Handler {
-	a := &api{store: store, organizerToken: organizerToken}
+type Config struct {
+	OrganizerToken string
+	// ClientIPHeader must be set only behind a proxy that controls this header.
+	ClientIPHeader string
+}
+
+func New(store *booking.Store, config Config) http.Handler {
+	a := &api{
+		store:          store,
+		organizerToken: config.OrganizerToken,
+		clientIPHeader: config.ClientIPHeader,
+		limiter:        newRateLimiter(),
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", web.Handler())
 	mux.HandleFunc("GET /healthz", a.health)
-	mux.HandleFunc("GET /events", a.listEvents)
-	mux.HandleFunc("POST /events", a.organizerOnly(a.createEvent))
-	mux.HandleFunc("GET /events/{id}/seats", a.listSeats)
-	mux.HandleFunc("POST /events/{id}/holds", a.createHold)
-	mux.HandleFunc("POST /holds/{id}/confirm", a.confirmHold)
-	mux.HandleFunc("DELETE /holds/{id}", a.cancelHold)
-	mux.HandleFunc("POST /tickets/{code}/check-in", a.organizerOnly(a.checkIn))
+	mux.HandleFunc("GET /events", a.limited(a.listEvents))
+	mux.HandleFunc("POST /events", a.limited(a.organizerOnly(a.createEvent)))
+	mux.HandleFunc("GET /events/{id}/seats", a.limited(a.listSeats))
+	mux.HandleFunc("POST /events/{id}/holds", a.limited(a.createHold))
+	mux.HandleFunc("POST /holds/{id}/confirm", a.limited(a.confirmHold))
+	mux.HandleFunc("DELETE /holds/{id}", a.limited(a.cancelHold))
+	mux.HandleFunc("POST /tickets/{code}/check-in", a.limited(a.organizerOnly(a.checkIn)))
 	return mux
 }
 
@@ -108,7 +121,7 @@ func (a *api) createHold(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	hold, err := a.store.HoldSeat(r.Context(), eventID, in.SeatID)
+	hold, err := a.store.HoldSeat(r.Context(), a.client(r), eventID, in.SeatID)
 	respond(w, r, http.StatusCreated, hold, err)
 }
 
@@ -173,6 +186,8 @@ func respond(w http.ResponseWriter, r *http.Request, status int, body any, err e
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, booking.ErrSeatTaken):
 		writeError(w, http.StatusConflict, "seat_taken", err.Error())
+	case errors.Is(err, booking.ErrHoldLimit):
+		writeError(w, http.StatusTooManyRequests, "hold_limit", err.Error())
 	case errors.Is(err, booking.ErrHoldExpired):
 		writeError(w, http.StatusGone, "hold_expired", err.Error())
 	case errors.Is(err, booking.ErrHoldCancelled):

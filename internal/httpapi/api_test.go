@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,15 +20,18 @@ const token = "test-token"
 type client struct {
 	t       *testing.T
 	handler http.Handler
+	addr    string
 }
 
 func newClient(t *testing.T) client {
-	return client{t, httpapi.New(booking.NewStore(testdb.Open(t), time.Minute), token)}
+	addr := fmt.Sprintf("10.%d.%d.%d:1234", rand.IntN(256), rand.IntN(256), rand.IntN(256))
+	return client{t, httpapi.New(booking.NewStore(testdb.Open(t), time.Minute), httpapi.Config{OrganizerToken: token}), addr}
 }
 
 func (c client) do(method, path, auth, body string, wantStatus int, out any) {
 	c.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.RemoteAddr = c.addr
 	if auth != "" {
 		req.Header.Set("Authorization", "Bearer "+auth)
 	}
@@ -121,7 +125,29 @@ func TestRejectsBadRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client{t, c.handler}.do(tt.method, tt.path, tt.auth, tt.body, tt.want, nil)
+			client{t, c.handler, c.addr}.do(tt.method, tt.path, tt.auth, tt.body, tt.want, nil)
 		})
 	}
+}
+
+func TestLimitsRequestsPerClient(t *testing.T) {
+	c := newClient(t)
+	limited := false
+	for range 500 {
+		req := httptest.NewRequest("GET", "/events/abc/seats", nil)
+		req.RemoteAddr = c.addr
+		res := httptest.NewRecorder()
+		c.handler.ServeHTTP(res, req)
+		if res.Code == http.StatusTooManyRequests {
+			if res.Header().Get("Retry-After") == "" {
+				t.Fatal("missing Retry-After header")
+			}
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("500 immediate requests were all allowed")
+	}
+	c.do("GET", "/healthz", "", "", 200, nil)
 }

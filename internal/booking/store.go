@@ -14,13 +14,18 @@ import (
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrSeatTaken     = errors.New("seat is already held or booked")
+	ErrHoldLimit     = errors.New("too many active holds")
 	ErrHoldExpired   = errors.New("hold has expired")
 	ErrHoldCancelled = errors.New("hold was cancelled")
 	ErrHoldConfirmed = errors.New("hold is already confirmed")
 	ErrTicketUsed    = errors.New("ticket was already used")
 )
 
-const uniqueViolation = "23505"
+const (
+	MaxHoldsPerClient = 4
+
+	uniqueViolation = "23505"
+)
 
 type Event struct {
 	ID       int64     `json:"id"`
@@ -111,22 +116,39 @@ func (s *Store) Seats(ctx context.Context, eventID int64) ([]Seat, error) {
 	return seats, err
 }
 
-func (s *Store) HoldSeat(ctx context.Context, eventID, seatID int64) (Hold, error) {
+func (s *Store) HoldSeat(ctx context.Context, client string, eventID, seatID int64) (Hold, error) {
 	hold := Hold{SeatID: seatID}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Serialize holds per client so concurrent requests cannot all pass the count below.
+		_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, client)
+		if err != nil {
+			return err
+		}
+		var active int
+		err = tx.QueryRow(ctx, `
+			SELECT count(*) FROM holds
+			WHERE client = $1 AND status = 'active' AND expires_at > now()`, client,
+		).Scan(&active)
+		if err != nil {
+			return err
+		}
+		if active >= MaxHoldsPerClient {
+			return ErrHoldLimit
+		}
+
 		// An expired hold still occupies the unique index until its status changes.
-		_, err := tx.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			UPDATE holds SET status = 'expired'
 			WHERE seat_id = $1 AND status = 'active' AND expires_at <= now()`, seatID)
 		if err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `
-			INSERT INTO holds (seat_id, expires_at)
-			SELECT id, now() + make_interval(secs => $3)
+			INSERT INTO holds (seat_id, expires_at, client)
+			SELECT id, now() + make_interval(secs => $3), $4
 			FROM seats WHERE id = $1 AND event_id = $2
 			RETURNING id::text, expires_at`,
-			seatID, eventID, s.holdTTL.Seconds(),
+			seatID, eventID, s.holdTTL.Seconds(), client,
 		).Scan(&hold.ID, &hold.ExpiresAt)
 	})
 

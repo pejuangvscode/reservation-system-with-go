@@ -3,6 +3,7 @@ package booking_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func newSeat(t *testing.T, store *booking.Store) (eventID, seatID int64) {
 
 func mustHold(t *testing.T, store *booking.Store, eventID, seatID int64) booking.Hold {
 	t.Helper()
-	hold, err := store.HoldSeat(t.Context(), eventID, seatID)
+	hold, err := store.HoldSeat(t.Context(), fmt.Sprintf("%s-%d", t.Name(), eventID), eventID, seatID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,14 +43,14 @@ func wantErr(t *testing.T, got, want error) {
 	}
 }
 
-func race[T any](n int, fn func(context.Context) (T, error)) ([]T, []error) {
+func race[T any](n int, fn func(context.Context, int) (T, error)) ([]T, []error) {
 	results, errs := make([]T, n), make([]error, n)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
 			<-start
-			results[i], errs[i] = fn(context.Background())
+			results[i], errs[i] = fn(context.Background(), i)
 		})
 	}
 	close(start)
@@ -74,8 +75,8 @@ func TestConcurrentHoldsHaveOneWinner(t *testing.T) {
 	store := booking.NewStore(testdb.Open(t), time.Minute)
 	eventID, seatID := newSeat(t, store)
 
-	_, errs := race(200, func(ctx context.Context) (booking.Hold, error) {
-		return store.HoldSeat(ctx, eventID, seatID)
+	_, errs := race(200, func(ctx context.Context, i int) (booking.Hold, error) {
+		return store.HoldSeat(ctx, fmt.Sprintf("%s-%d", t.Name(), i), eventID, seatID)
 	})
 	if got := countWinners(t, errs, booking.ErrSeatTaken); got != 1 {
 		t.Fatalf("got %d successful holds, want 1", got)
@@ -88,8 +89,8 @@ func TestConcurrentHoldsOnExpiredSeatHaveOneWinner(t *testing.T) {
 	eventID, seatID := newSeat(t, store)
 	mustHold(t, booking.NewStore(pool, -time.Second), eventID, seatID)
 
-	_, errs := race(200, func(ctx context.Context) (booking.Hold, error) {
-		return store.HoldSeat(ctx, eventID, seatID)
+	_, errs := race(200, func(ctx context.Context, i int) (booking.Hold, error) {
+		return store.HoldSeat(ctx, fmt.Sprintf("%s-%d", t.Name(), i), eventID, seatID)
 	})
 	if got := countWinners(t, errs, booking.ErrSeatTaken); got != 1 {
 		t.Fatalf("got %d successful holds, want 1", got)
@@ -101,7 +102,7 @@ func TestConcurrentConfirmsReturnOneTicket(t *testing.T) {
 	eventID, seatID := newSeat(t, store)
 	hold := mustHold(t, store, eventID, seatID)
 
-	tickets, errs := race(50, func(ctx context.Context) (booking.Ticket, error) {
+	tickets, errs := race(50, func(ctx context.Context, _ int) (booking.Ticket, error) {
 		return store.Confirm(ctx, hold.ID)
 	})
 	for i, err := range errs {
@@ -122,7 +123,7 @@ func TestConcurrentCheckInsHaveOneWinner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, errs := race(50, func(ctx context.Context) (booking.Ticket, error) {
+	_, errs := race(50, func(ctx context.Context, _ int) (booking.Ticket, error) {
 		return store.CheckIn(ctx, ticket.Code)
 	})
 	if got := countWinners(t, errs, booking.ErrTicketUsed); got != 1 {
@@ -195,6 +196,41 @@ func TestSeatMustBelongToEvent(t *testing.T) {
 	_, seatID := newSeat(t, store)
 	otherEventID, _ := newSeat(t, store)
 
-	_, err := store.HoldSeat(t.Context(), otherEventID, seatID)
+	_, err := store.HoldSeat(t.Context(), t.Name(), otherEventID, seatID)
 	wantErr(t, err, booking.ErrNotFound)
+}
+
+func TestConcurrentHoldsRespectClientLimit(t *testing.T) {
+	store := booking.NewStore(testdb.Open(t), time.Minute)
+	event, err := store.CreateEvent(t.Context(), booking.NewEvent{
+		Name: t.Name(), StartsAt: time.Now().Add(24 * time.Hour), Rows: 1, SeatsPerRow: 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seats, err := store.Seats(t.Context(), event.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fmt.Sprintf("%s-%d", t.Name(), event.ID)
+
+	holds, errs := race(len(seats), func(ctx context.Context, i int) (booking.Hold, error) {
+		return store.HoldSeat(ctx, client, event.ID, seats[i].ID)
+	})
+	if got := countWinners(t, errs, booking.ErrHoldLimit); got != booking.MaxHoldsPerClient {
+		t.Fatalf("got %d successful holds, want %d", got, booking.MaxHoldsPerClient)
+	}
+
+	for i, hold := range holds {
+		if errs[i] != nil {
+			continue
+		}
+		if err := store.Cancel(t.Context(), hold.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.HoldSeat(t.Context(), client, event.ID, seats[i].ID); err != nil {
+			t.Fatalf("hold after cancelling: %v", err)
+		}
+		break
+	}
 }

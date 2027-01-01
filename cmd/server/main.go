@@ -61,7 +61,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           httpapi.New(store, token),
+		Handler:           httpapi.New(store, httpapi.Config{OrganizerToken: token, ClientIPHeader: os.Getenv("CLIENT_IP_HEADER")}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

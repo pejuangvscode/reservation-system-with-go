@@ -31,6 +31,7 @@ jalankan `go run ./cmd/server`. Migrasi dijalankan otomatis saat server mulai.
 | `DATABASE_URL` | Wajib. URL koneksi PostgreSQL |
 | `ORGANIZER_TOKEN` | Wajib. Token untuk membuat event dan check-in |
 | `PORT` | Opsional, bawaan `8080` |
+| `CLIENT_IP_HEADER` | Header IP asli dari reverse proxy, misalnya `X-Forwarded-For`. Kosongkan jika tanpa proxy |
 | `SEED_DEMO` | `true` untuk membuat event contoh jika database kosong |
 
 ## Endpoint
@@ -57,6 +58,13 @@ CREATE UNIQUE INDEX holds_one_live_per_seat
 
 Alasan dan alternatifnya ada di [docs/design.md](docs/design.md).
 
+## Batas pemakaian
+
+- 5 permintaan per detik per IP, dengan lonjakan hingga 120.
+- Maksimal 4 kursi tertahan per IP.
+
+Keduanya menjawab `429 Too Many Requests`.
+
 ## Test
 
 Test memakai PostgreSQL sungguhan dan dilewati jika `TEST_DATABASE_URL` kosong.
@@ -76,6 +84,7 @@ konfirmasi ganda, dan check-in ganda.
 ## Keterbatasan
 
 - Satu hold hanya untuk satu kursi.
-- Belum ada rate limit, jadi satu klien bisa menahan banyak kursi.
+- Rate limit disimpan di memori, jadi hitungannya terpisah jika server berjalan lebih dari satu.
+- Batas dihitung per IP, jadi pengguna di satu jaringan berbagi jatah.
 - Tidak ada akun pengunjung. ID hold berfungsi sebagai rahasia.
 - Semua penyelenggara berbagi satu token.

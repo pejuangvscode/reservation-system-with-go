@@ -53,3 +53,15 @@ dan kedaluwarsa diproses bergantian. `tickets.hold_id` juga unik sebagai pengama
 
 Tidak ada akun pengunjung. Siapa pun yang memegang UUID hold bisa mengonfirmasi atau
 membatalkannya, jadi ID itu tidak pernah muncul di daftar kursi.
+
+### Rate limit dan batas hold terpisah
+
+Rate limit membatasi beban, tetapi lonjakan yang wajar pun cukup untuk menahan satu
+ruangan penuh. Karena itu jumlah hold aktif per IP dibatasi tersendiri.
+
+Rate limit memakai token bucket di memori: murah dan boleh hilang saat restart. Batas
+hold dihitung di database karena harus tepat. Advisory lock per klien mencegah
+permintaan paralel lolos dari hitungan yang sama.
+
+IP diambil dari koneksi. Header proxy hanya dipercaya jika `CLIENT_IP_HEADER` diatur,
+karena tanpa proxy siapa pun bisa memalsukannya.

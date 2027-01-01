@@ -2,7 +2,10 @@ module github.com/pejuangvscode/reservation-system-with-go
 
 go 1.27.5
 
-require github.com/jackc/pgx/v5 v5.14.1
+require (
+	github.com/jackc/pgx/v5 v5.14.1
+	golang.org/x/time v0.16.0
+)
 
 require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
