@@ -32,13 +32,27 @@ jalankan `go run ./cmd/server`. Migrasi dijalankan otomatis saat server mulai.
 | `ORGANIZER_TOKEN` | Wajib. Token untuk membuat event dan check-in |
 | `PORT` | Opsional, bawaan `8080` |
 | `CLIENT_IP_HEADER` | Header IP asli dari reverse proxy, misalnya `X-Forwarded-For`. Kosongkan jika tanpa proxy |
-| `SEED_DEMO` | `true` untuk membuat event contoh jika database kosong |
+| `SEED_DEMO` | `true` untuk membuat event contoh saat server mulai jika tidak ada event mendatang yang masih punya kursi |
+
+## Deploy
+
+`render.yaml` menyiapkan aplikasi di paket gratis [Render](https://render.com), dengan
+database di [Neon](https://neon.com).
+
+1. Buat project Neon di region Singapore, lalu salin connection string langsung
+   (tanpa `-pooler`).
+2. Di Render, pilih **New > Blueprint**, hubungkan repo ini, lalu isi `DATABASE_URL`
+   dengan connection string tersebut.
+
+Render men-deploy ulang setiap push ke `main` yang lolos CI. Di paket gratis, layanan
+tidur setelah 15 menit tanpa pengunjung, dan kunjungan berikutnya menunggu sekitar
+satu menit.
 
 ## Endpoint
 
 | Method | Path | Token | Fungsi |
 |---|---|---|---|
-| `GET` | `/events` | | Daftar event |
+| `GET` | `/events` | | Daftar event mendatang |
 | `POST` | `/events` | ya | Buat event dan kursinya |
 | `GET` | `/events/{id}/seats` | | Status kursi |
 | `POST` | `/events/{id}/holds` | | Tahan kursi |

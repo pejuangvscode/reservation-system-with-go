@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: reservasi-kursi
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ORGANIZER_TOKEN
+        generateValue: true
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      - key: SEED_DEMO
+        value: "true"
