@@ -1,0 +1,163 @@
+openapi: 3.0.3
+info:
+  title: Seat Reservation API
+  version: 1.0.0
+paths:
+  /events:
+    get:
+      summary: List events
+      responses:
+        "200":
+          description: Up to 100 events ordered by start time
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Event" }
+    post:
+      summary: Create an event and its seats
+      security: [{ organizer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, starts_at, rows, seats_per_row]
+              properties:
+                name: { type: string, maxLength: 200, example: Go Meetup }
+                starts_at: { type: string, format: date-time }
+                rows: { type: integer, minimum: 1, maximum: 26, example: 5 }
+                seats_per_row: { type: integer, minimum: 1, maximum: 50, example: 10 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /events/{id}/seats:
+    get:
+      summary: List seats and their status
+      parameters: [{ $ref: "#/components/parameters/EventID" }]
+      responses:
+        "200":
+          description: Seats ordered by row and number
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Seat" }
+        "404": { $ref: "#/components/responses/Error" }
+  /events/{id}/holds:
+    post:
+      summary: Hold a seat for 10 minutes
+      parameters: [{ $ref: "#/components/parameters/EventID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seat_id]
+              properties:
+                seat_id: { type: integer, format: int64, example: 1 }
+      responses:
+        "201":
+          description: Held. Keep the ID private; it is the only credential for this hold.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Hold" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /holds/{id}/confirm:
+    post:
+      summary: Confirm a hold and issue its ticket
+      description: Safe to retry. Repeated calls return the same ticket.
+      parameters: [{ $ref: "#/components/parameters/HoldID" }]
+      responses:
+        "200":
+          description: Ticket for the seat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+  /holds/{id}:
+    delete:
+      summary: Cancel a hold
+      parameters: [{ $ref: "#/components/parameters/HoldID" }]
+      responses:
+        "204": { description: Cancelled or no longer active }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /tickets/{code}/check-in:
+    post:
+      summary: Check in a ticket once
+      security: [{ organizer: [] }]
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Checked in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /healthz:
+    get:
+      summary: Check the server and database
+      responses:
+        "200": { description: Healthy }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    organizer: { type: http, scheme: bearer }
+  parameters:
+    EventID: { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    HoldID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: { type: string, example: seat_taken }
+                  message: { type: string, example: seat is already held or booked }
+  schemas:
+    Event:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        starts_at: { type: string, format: date-time }
+    Seat:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        row: { type: string, example: A }
+        number: { type: integer, example: 1 }
+        status: { type: string, enum: [available, held, booked] }
+    Hold:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        seat_id: { type: integer, format: int64 }
+        expires_at: { type: string, format: date-time }
+    Ticket:
+      type: object
+      properties:
+        code: { type: string }
+        issued_at: { type: string, format: date-time }
+        checked_in_at: { type: string, format: date-time, nullable: true }

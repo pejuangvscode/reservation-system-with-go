@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/pejuangvscode/reservation-system-with-go/internal/booking"
+	"github.com/pejuangvscode/reservation-system-with-go/web"
 )
 
 type api struct {
@@ -23,6 +24,7 @@ type api struct {
 func New(store *booking.Store, organizerToken string) http.Handler {
 	a := &api{store: store, organizerToken: organizerToken}
 	mux := http.NewServeMux()
+	mux.Handle("GET /", web.Handler())
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /events", a.listEvents)
 	mux.HandleFunc("POST /events", a.organizerOnly(a.createEvent))

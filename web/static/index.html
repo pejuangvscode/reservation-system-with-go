@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reservasi kursi</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <header>
+    <label>Event <select id="event"></select></label>
+    <a href="docs.html">Dokumentasi API</a>
+  </header>
+
+  <main>
+    <section aria-labelledby="event-name">
+      <h1 id="event-name">Memuat…</h1>
+      <p id="event-date"></p>
+      <div class="stage">Panggung</div>
+      <div id="seats"></div>
+      <ul class="legend">
+        <li><span class="seat available"></span>Tersedia</li>
+        <li><span class="seat held"></span>Ditahan</li>
+        <li><span class="seat booked"></span>Terisi</li>
+        <li><span class="seat mine"></span>Pilihanmu</li>
+      </ul>
+    </section>
+
+    <aside>
+      <section>
+        <h2>Reservasi</h2>
+        <p id="message" role="status">Pilih kursi yang tersedia.</p>
+        <p id="countdown" hidden></p>
+        <p id="ticket" hidden></p>
+        <div id="actions" hidden>
+          <button id="confirm" class="primary">Konfirmasi</button>
+          <button id="cancel">Batalkan</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Simulasi rebutan</h2>
+        <p>Kirim 50 permintaan untuk satu kursi kosong. Kursinya dilepas lagi setelah selesai.</p>
+        <button id="race">Jalankan</button>
+        <dl id="race-result" hidden>
+          <dt>Kursi</dt><dd id="race-seat"></dd>
+          <dt>Berhasil (201)</dt><dd id="race-won"></dd>
+          <dt>Ditolak (409)</dt><dd id="race-lost"></dd>
+          <dt>Gagal lainnya</dt><dd id="race-failed"></dd>
+          <dt>Waktu</dt><dd id="race-time"></dd>
+        </dl>
+        <p class="note">Browser membatasi koneksi paralel. Uji 200 permintaan serentak ada di test Go.</p>
+      </section>
+    </aside>
+  </main>
+</body>
+</html>
