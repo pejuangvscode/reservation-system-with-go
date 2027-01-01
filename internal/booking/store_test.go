@@ -234,3 +234,43 @@ func TestConcurrentHoldsRespectClientLimit(t *testing.T) {
 		break
 	}
 }
+
+func TestUpcomingEvents(t *testing.T) {
+	store := booking.NewStore(testdb.Open(t), time.Minute)
+	create := func(startsAt time.Time) booking.Event {
+		event, err := store.CreateEvent(t.Context(), booking.NewEvent{
+			Name: t.Name(), StartsAt: startsAt, Rows: 1, SeatsPerRow: 3,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return event
+	}
+	past := create(time.Now().Add(-time.Hour))
+	next := create(time.Now().Add(time.Minute))
+	seats, err := store.Seats(t.Context(), next.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustHold(t, store, next.ID, seats[0].ID)
+
+	events, err := store.UpcomingEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, event := range events {
+		if event.ID == past.ID {
+			t.Error("past event is listed")
+		}
+		if event.ID == next.ID {
+			found = true
+			if event.AvailableSeats != 2 {
+				t.Errorf("got %d available seats, want 2", event.AvailableSeats)
+			}
+		}
+	}
+	if !found {
+		t.Error("upcoming event is missing")
+	}
+}

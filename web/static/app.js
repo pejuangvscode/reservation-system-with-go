@@ -181,6 +181,7 @@ try {
     $("race").disabled = true;
   } else {
     $("event").replaceChildren(...events.map((e) => new Option(e.name, e.id)));
+    $("event").value = (events.find((e) => e.available_seats > 0) ?? events[0]).id;
     renderHold();
     await showEvent();
   }

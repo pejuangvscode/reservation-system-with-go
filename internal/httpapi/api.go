@@ -70,7 +70,7 @@ func (a *api) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) listEvents(w http.ResponseWriter, r *http.Request) {
-	events, err := a.store.Events(r.Context())
+	events, err := a.store.UpcomingEvents(r.Context())
 	respond(w, r, http.StatusOK, events, err)
 }
 

@@ -5,7 +5,7 @@ info:
 paths:
   /events:
     get:
-      summary: List events
+      summary: List upcoming events
       responses:
         "200":
           description: Up to 100 events ordered by start time
@@ -150,6 +150,7 @@ components:
         id: { type: integer, format: int64 }
         name: { type: string }
         starts_at: { type: string, format: date-time }
+        available_seats: { type: integer, example: 60 }
     Seat:
       type: object
       properties:

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -101,9 +102,13 @@ func expireHolds(ctx context.Context, store *booking.Store) {
 }
 
 func seedDemo(ctx context.Context, store *booking.Store) error {
-	events, err := store.Events(ctx)
-	if err != nil || len(events) > 0 {
+	events, err := store.UpcomingEvents(ctx)
+	if err != nil {
 		return err
+	}
+	hasSeats := func(e booking.Event) bool { return e.AvailableSeats > 0 }
+	if slices.ContainsFunc(events, hasSeats) {
+		return nil
 	}
 	_, err = store.CreateEvent(ctx, booking.NewEvent{
 		Name:        "Go Meetup Jakarta",

@@ -28,9 +28,10 @@ const (
 )
 
 type Event struct {
-	ID       int64     `json:"id"`
-	Name     string    `json:"name"`
-	StartsAt time.Time `json:"starts_at"`
+	ID             int64     `json:"id"`
+	Name           string    `json:"name"`
+	StartsAt       time.Time `json:"starts_at"`
+	AvailableSeats int       `json:"available_seats"`
 }
 
 type NewEvent struct {
@@ -69,7 +70,7 @@ func NewStore(pool *pgxpool.Pool, holdTTL time.Duration) *Store {
 }
 
 func (s *Store) CreateEvent(ctx context.Context, in NewEvent) (Event, error) {
-	event := Event{Name: in.Name, StartsAt: in.StartsAt}
+	event := Event{Name: in.Name, StartsAt: in.StartsAt, AvailableSeats: in.Rows * in.SeatsPerRow}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx,
 			`INSERT INTO events (name, starts_at) VALUES ($1, $2) RETURNING id`,
@@ -89,8 +90,17 @@ func (s *Store) CreateEvent(ctx context.Context, in NewEvent) (Event, error) {
 	return event, err
 }
 
-func (s *Store) Events(ctx context.Context) ([]Event, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, name, starts_at FROM events ORDER BY starts_at, id LIMIT 100`)
+func (s *Store) UpcomingEvents(ctx context.Context) ([]Event, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT e.id, e.name, e.starts_at, count(*) FILTER (WHERE h.id IS NULL)
+		FROM events e
+		JOIN seats s ON s.event_id = e.id
+		LEFT JOIN holds h ON h.seat_id = s.id
+		     AND (h.status = 'confirmed' OR (h.status = 'active' AND h.expires_at > now()))
+		WHERE e.starts_at > now()
+		GROUP BY e.id
+		ORDER BY e.starts_at, e.id
+		LIMIT 100`)
 	if err != nil {
 		return nil, err
 	}
