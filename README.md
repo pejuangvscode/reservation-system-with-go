@@ -1,0 +1,81 @@
+# Reservasi Kursi
+
+REST API reservasi kursi event dengan Go dan PostgreSQL. Jika banyak orang memilih
+kursi yang sama secara bersamaan, hanya satu yang berhasil.
+
+## Alur
+
+1. Pengunjung menahan kursi selama 10 menit.
+2. Konfirmasi menerbitkan tiket dengan kode unik.
+3. Kursi yang tidak dikonfirmasi kembali tersedia.
+4. Penyelenggara melakukan check-in; satu tiket hanya berlaku sekali.
+
+## Menjalankan
+
+Dengan Docker:
+
+```sh
+docker compose up --build
+```
+
+- Demo: http://localhost:8080
+- Dokumentasi API: http://localhost:8080/docs.html
+
+Token penyelenggara untuk lingkungan lokal adalah `dev-token`.
+
+Tanpa Docker, siapkan Go 1.27 dan PostgreSQL 17, lalu atur variabel berikut dan
+jalankan `go run ./cmd/server`. Migrasi dijalankan otomatis saat server mulai.
+
+| Variabel | Keterangan |
+|---|---|
+| `DATABASE_URL` | Wajib. URL koneksi PostgreSQL |
+| `ORGANIZER_TOKEN` | Wajib. Token untuk membuat event dan check-in |
+| `PORT` | Opsional, bawaan `8080` |
+| `SEED_DEMO` | `true` untuk membuat event contoh jika database kosong |
+
+## Endpoint
+
+| Method | Path | Token | Fungsi |
+|---|---|---|---|
+| `GET` | `/events` | | Daftar event |
+| `POST` | `/events` | ya | Buat event dan kursinya |
+| `GET` | `/events/{id}/seats` | | Status kursi |
+| `POST` | `/events/{id}/holds` | | Tahan kursi |
+| `POST` | `/holds/{id}/confirm` | | Konfirmasi dan terbitkan tiket |
+| `DELETE` | `/holds/{id}` | | Batalkan |
+| `POST` | `/tickets/{code}/check-in` | ya | Check-in |
+
+## Mencegah kursi ganda
+
+Partial unique index menjamin satu kursi hanya punya satu hold yang aktif atau
+terkonfirmasi:
+
+```sql
+CREATE UNIQUE INDEX holds_one_live_per_seat
+    ON holds (seat_id) WHERE status IN ('active', 'confirmed');
+```
+
+Alasan dan alternatifnya ada di [docs/design.md](docs/design.md).
+
+## Test
+
+Test memakai PostgreSQL sungguhan dan dilewati jika `TEST_DATABASE_URL` kosong.
+
+```sh
+docker compose up -d db
+docker compose exec db createdb -U postgres reservation_test
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/reservation_test go test ./...
+```
+
+Di PowerShell, atur variabelnya lebih dulu dengan `$env:TEST_DATABASE_URL = "..."`.
+
+Skenario utamanya: 200 goroutine memperebutkan satu kursi melalui 40 koneksi database,
+dan tepat satu yang berhasil. Kasus yang sama diuji pada kursi dengan hold kedaluwarsa,
+konfirmasi ganda, dan check-in ganda.
+
+## Keterbatasan
+
+- Satu hold hanya untuk satu kursi.
+- Belum ada rate limit, jadi satu klien bisa menahan banyak kursi.
+- Tidak ada akun pengunjung. ID hold berfungsi sebagai rahasia.
+- Semua penyelenggara berbagi satu token.
